@@ -62,6 +62,19 @@ async def main():
             print(f'Setting {param.display_name} to 80')
             # await param.set_value(80) # This changes a live system parameter. Uncomment only if you understand the effect.
 
+        # Time windows (heating schedules) are immutable. Edits return a new object, which you then send via the facility.
+        time_windows = example_component2.time_windows
+        if time_windows:
+            for day in time_windows:
+                phases = ', '.join(f'{p.start_hour:02}:{p.start_minute:02}-{p.end_hour:02}:{p.end_minute:02}' for p in day.phases)
+                print(f'{day.weekday.value}: {phases or "-"}')
+
+            new_saturday = time_windows.saturday.replace_phases([])  # Clear saturday
+            new_saturday = new_saturday.add_phase(8, 0, 12, 0).add_phase(16, 30, 22, 0)  # Raises on overlaps or invalid times
+            new_time_windows = time_windows.with_day(new_saturday)
+            print(new_time_windows.saturday)
+            # await facility.update_time_windows(new_time_windows)  # This changes the live schedule. Uncomment only if you understand the effect.
+
         # If you know the facilityId and component_id, you can get the component like this. The data won't be populated.
         client.get_component(facility.facility_id, '1_100')
 

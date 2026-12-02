@@ -63,6 +63,22 @@ async def main():
 asyncio.run(main())
 ```
 
+### Time windows
+
+Time windows (heating schedules) are immutable value objects. Every edit returns a new object,
+which you then send through the facility:
+
+```python
+component = facility.get_component('1_100')
+await component.update()
+
+tw = component.time_windows
+new_monday = tw.monday.replace_phases([]).add_phase(6, 0, 8, 30).add_phase(17, 0, 22, 0)
+await facility.update_time_windows(tw.with_day(new_monday))  # Returns None if nothing changed
+```
+
+Invalid or overlapping phases raise a `ValueError`. `24:00` can be used as the end of the day.
+
 ---
 
 ## Notes
