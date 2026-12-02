@@ -64,6 +64,8 @@ class Session:
             logger (logging.Logger | None): Logger instance for debugging and events.
             clientsession (ClientSession | None): Optional aiohttp
                 client session to reuse instead of creating a new one.
+                A session passed in here is not closed by `close()`;
+                closing it stays the caller's responsibility.
 
         """
         if not (token or (username and password)):
@@ -74,6 +76,7 @@ class Session:
             raise ValueError(msg)
 
         self.clientsession = clientsession or ClientSession()
+        self._owns_clientsession = clientsession is None
         self._headers = {'Accept-Language': lang}
         self.username = username
         self.password = password
@@ -84,11 +87,14 @@ class Session:
             self.set_token(token)
 
         self._logger = logger or logging.getLogger(__name__)
-        self._reauth_previous = False  # Did the previous request result in renewing the token?
 
     async def close(self) -> None:
-        """Close the session."""
-        await self.clientsession.close()
+        """Close the aiohttp client session, if this Session created it.
+
+        A client session that was passed in via `clientsession` is left open.
+        """
+        if self._owns_clientsession:
+            await self.clientsession.close()
 
     def set_token(self, token: str) -> None:
         """Set the token used in Authorization and updates/sets user-id.
@@ -121,50 +127,59 @@ class Session:
         self._logger.debug('Logged in with username and password.')
         return userdata
 
-    async def request(self, method: str, url: StrOrURL, headers: dict | None = None, **kwargs: Any) -> Any:
-        """Do a web request.
+    async def request(
+        self,
+        method: str,
+        url: StrOrURL,
+        headers: dict | None = None,
+        *,
+        _retried: bool = False,
+        **kwargs: Any,
+    ) -> Any:
+        """Do a web request and return the parsed JSON response.
 
-        :param method:
-        :param url:
-        :param headers: Additional headers used in the request
-        :param kwargs:
+        Args:
+            method (str): HTTP method, e.g. `'get'`.
+            url (StrOrURL): The URL to request.
+            headers (dict | None): Additional headers for this request only.
+            _retried (bool): Internal. True when this is the retry after renewing the token.
+            **kwargs: Passed on to `aiohttp.ClientSession.request` (e.g. `json`).
+
+        Raises:
+            AuthenticationError: The request was unauthorized and could not be fixed by renewing the token.
+            NetworkError: The server returned an unsuccessful status code.
+            ParsingError: The response was not valid JSON.
+
         """
         self._logger.debug('Sent %s: %s', method.upper(), url)
-        request_headers = self._headers
-        if headers:
-            request_headers |= headers
+        request_headers = self._headers | (headers or {})
 
         try:
             async with await self.clientsession.request(method, url, headers=request_headers, **kwargs) as res:
                 if HTTP_STATUS_SUCCESS_MIN <= res.status <= HTTP_STATUS_SUCCESS_MAX:
                     r = await res.text()
                     self._logger.debug('Got %s', r)
-                    self._reauth_previous = False
                     return await res.json()
 
-                if res.status == HTTPStatus.UNAUTHORIZED:
-                    if self.auto_reauth:
-                        if self._reauth_previous:
-                            msg = 'Reauth did not work.'
-                            raise exceptions.AuthenticationError(msg, await res.text())
-                        self._logger.info('Error %s, renewing token...', await res.text())
-                        await self.login()
-                        self._logger.info('Reauthorized.')
-                        self._reauth_previous = True
-                        return await self.request(method, url, **kwargs)
-
-                    self._logger.error('Request unauthorized')
-                    msg = 'Request not authorized: '
-                    raise exceptions.AuthenticationError(msg, await res.text())
-
+                # Read the error here; token renewal and the retry happen after the response is closed.
+                status = res.status
+                response_url = res.url
                 error_data = await res.text()
-                msg = 'Unexpected return code'
-                raise exceptions.NetworkError(
-                    msg,
-                    status=res.status,
-                    url=res.url,
-                    res=error_data,
-                )
-
         except json.decoder.JSONDecodeError as e:
             raise exceptions.ParsingError(e.msg, e.doc, e.pos, url) from e
+
+        if status == HTTPStatus.UNAUTHORIZED:
+            if not self.auto_reauth:
+                self._logger.error('Request unauthorized')
+                msg = 'Request not authorized: '
+                raise exceptions.AuthenticationError(msg, error_data)
+            if _retried:
+                msg = 'Reauth did not work.'
+                raise exceptions.AuthenticationError(msg, error_data)
+            self._logger.info('Error %s, renewing token...', error_data)
+            await self.login()
+            self._logger.info('Reauthorized.')
+            return await self.request(method, url, headers, _retried=True, **kwargs)
+
+        msg = 'Unexpected return code'
+        raise exceptions.NetworkError(msg, status=status, url=response_url, res=error_data)

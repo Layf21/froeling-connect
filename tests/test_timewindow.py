@@ -1,8 +1,6 @@
 from http import HTTPStatus
 
 import pytest
-from aioresponses import aioresponses
-from yarl import URL
 
 from froeling import Froeling, endpoints
 from froeling.datamodels.timewindow import (
@@ -33,100 +31,96 @@ def make_week() -> list[dict]:
 
 
 @pytest.mark.asyncio
-async def test_update_time_windows_posts_payload(load_json):
+async def test_update_time_windows_posts_payload(fake_api, load_json):
     facility_data = load_json('facility.json')
     url = endpoints.SET_FACILITY_TIME_WINDOWS.format(1234, 12345)
 
-    with aioresponses() as m:
-        m.get(endpoints.FACILITY.format(1234), status=200, payload=facility_data)
-        m.post(url, status=200, payload={'updatedTimeWindowIds': [56]})
+    fake_api.add('GET', endpoints.FACILITY.format(1234), status=200, json=facility_data)
+    fake_api.add('POST', url, status=200, json={'updatedTimeWindowIds': [56]})
 
-        async with Froeling(token=TOKEN) as api:
-            f = await api.get_facility(12345)
+    async with Froeling(token=TOKEN) as api:
+        f = await api.get_facility(12345)
 
-            tw = TimeWindows._from_list(make_week())
-            tw = tw.with_day(tw.monday.replace_phase(0, 5, 0, 21, 30))
-            res = await f.update_time_windows(tw)
+        tw = TimeWindows._from_list(make_week())
+        tw = tw.with_day(tw.monday.replace_phase(0, 5, 0, 21, 30))
+        res = await f.update_time_windows(tw)
 
-            assert res == {'updatedTimeWindowIds': [56]}
+        assert res == {'updatedTimeWindowIds': [56]}
 
-            calls = next(v for (method, u), v in m.requests.items() if method.upper() == 'POST' and u == URL(url))
-            assert len(calls) == 1
-            sent = calls[0].kwargs['json']
-            assert sent == tw.to_list()
-            assert sent[0] == {
-                'id': 56,
-                'weekDay': 'MONDAY',
-                'phases': [{'startHour': 5, 'startMinute': 0, 'endHour': 21, 'endMinute': 30}],
-            }
-
-
-@pytest.mark.asyncio
-async def test_update_time_windows_not_modified_returns_none(load_json):
-    facility_data = load_json('facility.json')
-
-    with aioresponses() as m:
-        m.get(endpoints.FACILITY.format(1234), status=200, payload=facility_data)
-        m.post(endpoints.SET_FACILITY_TIME_WINDOWS.format(1234, 12345), status=HTTPStatus.NOT_MODIFIED)
-
-        async with Froeling(token=TOKEN) as api:
-            f = await api.get_facility(12345)
-            assert await f.update_time_windows(TimeWindows._from_list(make_week())) is None
+        calls = fake_api.requests_to('POST', url)
+        assert len(calls) == 1
+        assert calls[0].headers['Authorization'] == TOKEN
+        sent = calls[0].json
+        assert sent == tw.to_list()
+        assert sent[0] == {
+            'id': 56,
+            'weekDay': 'MONDAY',
+            'phases': [{'startHour': 5, 'startMinute': 0, 'endHour': 21, 'endMinute': 30}],
+        }
 
 
 @pytest.mark.asyncio
-async def test_update_time_windows_error_raises(load_json):
+async def test_update_time_windows_not_modified_returns_none(fake_api, load_json):
     facility_data = load_json('facility.json')
 
-    with aioresponses() as m:
-        m.get(endpoints.FACILITY.format(1234), status=200, payload=facility_data)
-        m.post(endpoints.SET_FACILITY_TIME_WINDOWS.format(1234, 12345), status=400, body='bad request')
+    fake_api.add('GET', endpoints.FACILITY.format(1234), status=200, json=facility_data)
+    fake_api.add('POST', endpoints.SET_FACILITY_TIME_WINDOWS.format(1234, 12345), status=HTTPStatus.NOT_MODIFIED)
 
-        async with Froeling(token=TOKEN) as api:
-            f = await api.get_facility(12345)
-            with pytest.raises(NetworkError) as exc_info:
-                await f.update_time_windows(TimeWindows._from_list(make_week()))
-            assert exc_info.value.status == HTTPStatus.BAD_REQUEST
+    async with Froeling(token=TOKEN) as api:
+        f = await api.get_facility(12345)
+        assert await f.update_time_windows(TimeWindows._from_list(make_week())) is None
+
+
+@pytest.mark.asyncio
+async def test_update_time_windows_error_raises(fake_api, load_json):
+    facility_data = load_json('facility.json')
+
+    fake_api.add('GET', endpoints.FACILITY.format(1234), status=200, json=facility_data)
+    fake_api.add('POST', endpoints.SET_FACILITY_TIME_WINDOWS.format(1234, 12345), status=400, body='bad request')
+
+    async with Froeling(token=TOKEN) as api:
+        f = await api.get_facility(12345)
+        with pytest.raises(NetworkError) as exc_info:
+            await f.update_time_windows(TimeWindows._from_list(make_week()))
+        assert exc_info.value.status == HTTPStatus.BAD_REQUEST
 
 
 # --- Component parsing --------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_component_update_parses_time_windows(load_json):
+async def test_component_update_parses_time_windows(fake_api, load_json):
     component_data = load_json('component.json')
     component_data['timeWindowsView'] = make_week()
 
-    with aioresponses() as m:
-        m.get(endpoints.COMPONENT.format(1234, 12345, '1_100'), status=200, payload=component_data)
+    fake_api.add('GET', endpoints.COMPONENT.format(1234, 12345, '1_100'), status=200, json=component_data)
 
-        async with Froeling(token=TOKEN) as api:
-            c = api.get_component(12345, '1_100')
-            await c.update()
+    async with Froeling(token=TOKEN) as api:
+        c = api.get_component(12345, '1_100')
+        await c.update()
 
-            assert isinstance(c.time_windows, TimeWindows)
-            assert c.time_windows.to_list() == make_week()
-            assert c.time_windows.sunday.phases == (TimeWindowPhase(9, 10, 16, 0),)
+        assert isinstance(c.time_windows, TimeWindows)
+        assert c.time_windows.to_list() == make_week()
+        assert c.time_windows.sunday.phases == (TimeWindowPhase(9, 10, 16, 0),)
 
-            with pytest.deprecated_call():
-                view = c.time_windows_view
-            assert view == c.time_windows.values()
+        with pytest.deprecated_call():
+            view = c.time_windows_view
+        assert view == c.time_windows.values()
 
 
 @pytest.mark.asyncio
-async def test_component_time_windows_view_none_when_absent(load_json):
+async def test_component_time_windows_view_none_when_absent(fake_api, load_json):
     component_data = load_json('component.json')
     component_data['timeWindowsView'] = []
 
-    with aioresponses() as m:
-        m.get(endpoints.COMPONENT.format(1234, 12345, '1_100'), status=200, payload=component_data)
+    fake_api.add('GET', endpoints.COMPONENT.format(1234, 12345, '1_100'), status=200, json=component_data)
 
-        async with Froeling(token=TOKEN) as api:
-            c = api.get_component(12345, '1_100')
-            await c.update()
-            assert c.time_windows is None
-            with pytest.deprecated_call():
-                assert c.time_windows_view is None
+    async with Froeling(token=TOKEN) as api:
+        c = api.get_component(12345, '1_100')
+        await c.update()
+        assert c.time_windows is None
+        with pytest.deprecated_call():
+            assert c.time_windows_view is None
 
 
 def test_generics_reexports_are_deprecated():
