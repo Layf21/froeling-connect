@@ -31,7 +31,7 @@ class Froeling:
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> bool | None:
-        """End an API session."""
+        """End the API session. Closes the aiohttp client session only if this client created it."""
         await self.session.close()
         return None
 
@@ -64,7 +64,9 @@ class Froeling:
             logger (logging.Logger | None): Logger for debugging and events.
                 Defaults to None.
             clientsession (ClientSession | None): Optional aiohttp session to reuse
-                instead of creating a new one. Defaults to None.
+                instead of creating a new one. A session passed in here is not closed
+                when the client is closed or its `async with` block exits; closing it
+                stays the caller's responsibility. Defaults to None.
 
         """
         # cached data (does not change often)
@@ -90,7 +92,7 @@ class Froeling:
         return self._userdata
 
     async def close(self) -> None:
-        """Close the session."""
+        """Close the API session. Closes the aiohttp client session only if this client created it."""
         await self.session.close()
 
     @property
