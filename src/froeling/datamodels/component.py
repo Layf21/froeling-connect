@@ -1,5 +1,6 @@
 """Represents Components and their Parameters."""
 
+import warnings
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import Any
@@ -122,7 +123,12 @@ class Component:
 
     @property
     def time_windows_view(self) -> list[TimeWindowDay] | None:
-        """Compatibility shim: old name for time_windows."""
+        """Deprecated: use `time_windows` instead."""
+        warnings.warn(
+            'Component.time_windows_view is deprecated, use Component.time_windows instead.',
+            DeprecationWarning,
+            stacklevel=2,
+        )
         return self.time_windows.values() if self.time_windows else None
 
 

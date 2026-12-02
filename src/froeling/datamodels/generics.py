@@ -1,16 +1,28 @@
 """Generic datamodels used in multiple places/endpoints."""
 
+import warnings
 from dataclasses import dataclass, field
+from typing import Any
 
-# Backwards-compat re-exports for moved timewindow types
-from froeling.datamodels.timewindow import TimeWindowDay, TimeWindowPhase, Weekday
+__all__ = ['Address']
 
-__all__ = [
-    'Address',
-    'TimeWindowDay',
-    'TimeWindowPhase',
-    'Weekday',
-]
+_MOVED_TO_TIMEWINDOW = ('TimeWindowDay', 'TimeWindowPhase', 'Weekday')
+
+
+def __getattr__(name: str) -> Any:
+    """Deprecated re-exports of the time window types, which moved to `froeling.datamodels.timewindow`."""
+    if name in _MOVED_TO_TIMEWINDOW:
+        warnings.warn(
+            f'Importing {name} from froeling.datamodels.generics is deprecated, '
+            f'import it from froeling.datamodels.timewindow instead.',
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        from froeling.datamodels import timewindow  # noqa: PLC0415
+
+        return getattr(timewindow, name)
+    msg = f'module {__name__!r} has no attribute {name!r}'
+    raise AttributeError(msg)
 
 
 @dataclass(frozen=True)

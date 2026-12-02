@@ -14,7 +14,11 @@ from froeling.datamodels import (
     NotificationDetails,
     NotificationOverview,
     Parameter,
+    TimeWindowDay,
+    TimeWindowPhase,
+    TimeWindows,
     UserData,
+    Weekday,
 )
 from froeling.session import Session
 
@@ -27,5 +31,9 @@ __all__ = [
     'NotificationOverview',
     'Parameter',
     'Session',
+    'TimeWindowDay',
+    'TimeWindowPhase',
+    'TimeWindows',
     'UserData',
+    'Weekday',
 ]
