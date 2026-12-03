@@ -26,6 +26,8 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Internet",
     "Topic :: Software Development :: Libraries",
     "Topic :: Software Development",
@@ -36,7 +38,7 @@ classifiers = [
 homepage = "https://github.com/Layf21/froeling-connect"
 GitHub = "https://github.com/Layf21/froeling-connect"
 source = "https://github.com/Layf21/froeling-connect.git"
-docs = "https://github.com/Layf21/froeling-connect/blob/master/README.md"
+docs = "https://github.com/Layf21/froeling-connect/blob/main/README.md"
 issues = "https://github.com/Layf21/froeling-connect/issues"
 
 
@@ -61,6 +63,7 @@ packages = ["src/froeling"]
 
 
 [tool.hatch.envs.dev]
+installer = "uv"
 dependencies = [
   "python-dotenv",
   "pre-commit",
